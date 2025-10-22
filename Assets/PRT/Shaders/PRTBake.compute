@@ -1,0 +1,352 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel PathTracing
+
+// --- Settings and constants ---
+static const float PI = 3.1415;
+
+// Raytracing Settings
+int MaxBounceCount;
+int NumRaysPerPoint;
+int rowSize;
+int pointCount;
+
+// --- Structures ---
+struct shLight
+{
+	float3 sh1;
+	float3 sh2;
+	float3 sh3;
+};
+struct Point
+{
+	float3 position;
+	float3 normal;
+};
+struct Ray
+{
+	float3 origin;
+	float3 dir;
+	float3 invDir;
+};
+
+struct Triangle
+{
+	float3 posA, posB, posC;
+	float3 normA, normB, normC;
+};
+
+struct TriangleHitInfo
+{
+	bool didHit;
+	float dst;
+	float3 hitPoint;
+	float3 normal;
+	int triIndex;
+};
+
+struct BVHNode
+{
+	float3 boundsMin;
+	float3 boundsMax;
+	// index refers to triangles if is leaf node (triangleCount > 0)
+	// otherwise it is the index of the first child node
+	int startIndex;
+	int triangleCount;
+};
+
+struct ModelHitInfo
+{
+	bool didHit;
+	float3 normal;
+	float3 hitPoint;
+	float dst;
+};
+
+// --- Buffers (and their sizes) ---	
+StructuredBuffer<Triangle> Triangles;
+StructuredBuffer<BVHNode> Nodes;
+StructuredBuffer<Point>Points;
+RWStructuredBuffer<shLight> lightBuffer;
+// ---- RNG Functions ----
+
+// PCG (permuted congruential generator). Thanks to:
+// www.pcg-random.org and www.shadertoy.com/view/XlGcRh
+uint NextRandom(uint state)
+{
+	state = state * 747796405 + 2891336453;
+	uint result = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
+	result = (result >> 22) ^ result;
+	return result;
+}
+
+float RandomValue(uint state)
+{
+	return NextRandom(state) / 4294967295.0; // 2^32 - 1
+}
+
+// Random value in normal distribution (with mean=0 and sd=1)
+float RandomValueNormalDistribution(uint state)
+{
+	// Thanks to https://stackoverflow.com/a/6178290
+	float theta = 2 * 3.1415926 * RandomValue(state);
+	float rho = sqrt(-2 * log(RandomValue(state)));
+	return rho * cos(theta);
+}
+
+// Calculate a random direction
+float3 RandomDirection(uint state)
+{
+	// Thanks to https://math.stackexchange.com/a/1585996
+	float x = RandomValueNormalDistribution(state);
+	float y = RandomValueNormalDistribution(state);
+	float z = RandomValueNormalDistribution(state);
+	return normalize(float3(x, y, z));
+}
+void GetSH(float3 dir, out float shLight[9])
+{
+	// Ensure normalized
+	float3 d = normalize(dir);
+	float x = d.x, y = d.y, z = d.z;
+
+	// Constants per "Stupid Spherical Harmonics (SH) Tricks" (P. Green)
+	const float c0 = 0.28209479177387814f;    // 1/2 * sqrt(1/pi)
+	const float c1 = 0.4886025119029199f;     // 1/2 * sqrt(3/pi)
+	const float c2_0 = 1.0925484305920792f;   // 1/2 * sqrt(15/pi)
+	const float c2_1 = 0.31539156525252005f;  // 1/4 * sqrt(5/pi)
+	const float c2_2 = 0.5462742152960396f;   // 1/4 * sqrt(15/pi)
+
+	// l = 0
+	shLight[0] = c0;
+	// l = 1
+	shLight[1] = -c1 * y;          // Y1-1
+	shLight[2] =  c1 * z;          // Y10
+	shLight[3] = -c1 * x;          // Y11
+	// l = 2
+	shLight[4] =  c2_0 * x * y;                    // Y2-2
+	shLight[5] = -c2_0 * y * z;                    // Y2-1
+	shLight[6] =  c2_1 * (3.0f * z * z - 1.0f);        // Y20
+	shLight[7] = -c2_0 * x * z;                    // Y21
+	shLight[8] =  c2_2 * (x * x - y * y);          // Y22
+}
+
+// --- Ray Intersection Functions ---
+
+// Calculate the intersection of a ray with a triangle using M�ller�Trumbore algorithm
+// Thanks to https://stackoverflow.com/a/42752998
+TriangleHitInfo RayTriangle(Ray ray, Triangle tri)
+{
+	float3 edgeAB = tri.posB - tri.posA;
+	float3 edgeAC = tri.posC - tri.posA;
+	float3 normalVector = cross(edgeAB, edgeAC);
+	float3 ao = ray.origin - tri.posA;
+	float3 dao = cross(ao, ray.dir);
+
+	float determinant = -dot(ray.dir, normalVector);
+	float invDet = 1 / determinant;
+
+	// Calculate dst to triangle & barycentric coordinates of intersection point
+	float dst = dot(ao, normalVector) * invDet;
+	float u = dot(edgeAC, dao) * invDet;
+	float v = -dot(edgeAB, dao) * invDet;
+	float w = 1 - u - v;
+
+	// Initialize hit info
+	TriangleHitInfo hitInfo;
+	hitInfo.didHit = determinant >= 1E-8 && dst >= 0 && u >= 0 && v >= 0 && w >= 0;
+	hitInfo.hitPoint = ray.origin + ray.dir * dst;
+	hitInfo.normal = normalize(tri.normA * w + tri.normB * u + tri.normC * v);
+	hitInfo.dst = dst;
+	return hitInfo;
+}
+
+// Thanks to https://tavianator.com/2011/ray_box.html
+float RayBoundingBoxDst(Ray ray, float3 boxMin, float3 boxMax)
+{
+	float3 tMin = (boxMin - ray.origin) * ray.invDir;
+	float3 tMax = (boxMax - ray.origin) * ray.invDir;
+	float3 t1 = min(tMin, tMax);
+	float3 t2 = max(tMin, tMax);
+	float tNear = max(max(t1.x, t1.y), t1.z);
+	float tFar = min(min(t2.x, t2.y), t2.z);
+
+	bool hit = tFar >= tNear && tFar > 0;
+	float dst = hit ? tNear > 0 ? tNear : 0 : 1.#INF;
+	return dst;
+};
+
+
+TriangleHitInfo RayTriangleBVH(inout Ray ray, float rayLength, int nodeOffset, int triOffset, inout int2 stats)
+{
+	TriangleHitInfo result;
+	result.dst = rayLength;
+	result.triIndex = -1;
+
+	int stack[32];
+	int stackIndex = 0;
+	stack[stackIndex++] = nodeOffset + 0;
+
+	while (stackIndex > 0)
+	{
+		BVHNode node = Nodes[stack[--stackIndex]];
+		bool isLeaf = node.triangleCount > 0;
+
+		if (isLeaf)
+		{
+			for (int i = 0; i < node.triangleCount; i++)
+			{
+				Triangle tri = Triangles[triOffset + node.startIndex + i];
+				TriangleHitInfo triHitInfo = RayTriangle(ray, tri);
+				stats[0]++; // count triangle intersection tests
+
+				if (triHitInfo.didHit && triHitInfo.dst < result.dst)
+				{
+					result = triHitInfo;
+					result.triIndex = node.startIndex + i;
+				}
+			}
+		}
+		else
+		{
+			int childIndexA = nodeOffset + node.startIndex + 0;
+			int childIndexB = nodeOffset + node.startIndex + 1;
+			BVHNode childA = Nodes[childIndexA];
+			BVHNode childB = Nodes[childIndexB];
+
+			float dstA = RayBoundingBoxDst(ray, childA.boundsMin, childA.boundsMax);
+			float dstB = RayBoundingBoxDst(ray, childB.boundsMin, childB.boundsMax);
+			stats[1] += 2; // count bounding box intersection tests
+			
+			// We want to look at closest child node first, so push it last
+			bool isNearestA = dstA <= dstB;
+			float dstNear = isNearestA ? dstA : dstB;
+			float dstFar = isNearestA ? dstB : dstA;
+			int childIndexNear = isNearestA ? childIndexA : childIndexB;
+			int childIndexFar = isNearestA ? childIndexB : childIndexA;
+
+			if (dstFar < result.dst) stack[stackIndex++] = childIndexFar;
+			if (dstNear < result.dst) stack[stackIndex++] = childIndexNear;
+		}
+	}
+
+
+	return result;
+}
+
+ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
+{
+	ModelHitInfo result;
+	result.dst = 1.#INF;
+	Ray localRay;
+	
+	// Transform ray into model's local coordinate space
+	localRay.origin = float4(worldRay.origin, 1);
+	localRay.dir = float4(worldRay.dir, 0);
+	localRay.invDir = 1 / localRay.dir;
+
+	// Traverse bvh to find closest triangle intersection with current model
+	TriangleHitInfo hit = RayTriangleBVH(localRay, result.dst, 0, 0, stats);
+
+	// Record closest hit
+	if (hit.dst < result.dst)
+	{
+		result.didHit = true;
+		result.dst = hit.dst;
+		result.normal = normalize(float4(hit.normal, 0));
+		result.hitPoint = worldRay.origin + worldRay.dir * hit.dst;
+	}
+	
+
+	return result;
+}
+
+float2 mod2(float2 x, float2 y)
+{
+	return x - y * floor(x / y);
+}
+
+void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float light[9])
+{
+	float3 rayColour = 1;
+	int2 stats;
+
+	for (int bounceIndex = 0; bounceIndex <= MaxBounceCount; bounceIndex++)
+	{
+		Ray ray;
+		ray.origin = rayOrigin;
+		ray.dir = rayDir;
+		ModelHitInfo hitInfo = CalculateRayCollision(ray, stats);
+
+		if (hitInfo.didHit)
+		{
+			rayOrigin = hitInfo.hitPoint;
+			float3 diffuseDir = normalize(hitInfo.normal + RandomDirection(rngState));
+			rayDir = diffuseDir;
+
+			//将albedo设置为1
+			rayColour *= 1;
+			float randomVaule = RandomValue(rngState);
+			// if (randomVaule > 0.8)
+			// 	break;
+			// else
+			// {
+			// 	rayColour /=0.8;
+			// }
+		}
+		else
+		{
+			//GetSH(rayDir, light);
+			for (int i=0; i < 9; i++)
+			{
+				light[i]=1;
+				light[i]*=rayColour;
+			}
+			
+			break;
+		}
+	}
+}
+
+// Run for every pixel in the display
+[numthreads(8,8,1)]
+void PathTracing(uint3 id : SV_DispatchThreadID)
+{
+	int index = id.y * rowSize + id.x;
+	if (index >= pointCount)return;
+
+	float3 rayOrigin = Points[index].position;
+
+	for (int rayIndex = 0; rayIndex < NumRaysPerPoint; rayIndex++)
+	{
+		float3 diffuseDir = normalize(Points[index].normal + RandomDirection(index));
+		float light[9] = {0,0,0,0,0,0,0,0,0};
+
+		Trace(rayOrigin, diffuseDir, index, light);
+		lightBuffer[index].sh1.x+=light[0];
+		lightBuffer[index].sh1.y+=light[1];
+		lightBuffer[index].sh1.z+=light[2];
+		lightBuffer[index].sh2.x+=light[3];
+		lightBuffer[index].sh2.y+=light[4];
+		lightBuffer[index].sh2.z+=light[5];
+		lightBuffer[index].sh3.x+=light[6];
+		lightBuffer[index].sh3.y+=light[7];
+		lightBuffer[index].sh3.z+=light[8];
+		// lightBuffer[index].sh1.x=1;
+		// lightBuffer[index].sh1.y=1;
+		// lightBuffer[index].sh1.z=1;
+		// lightBuffer[index].sh2.x=1;
+		// lightBuffer[index].sh2.y=1;
+		// lightBuffer[index].sh2.z=1;
+		// lightBuffer[index].sh3.x=1;
+		// lightBuffer[index].sh3.y=1;
+		// lightBuffer[index].sh3.z=1;
+	}
+	lightBuffer[index].sh1/=NumRaysPerPoint;
+	lightBuffer[index].sh2/=NumRaysPerPoint;
+	lightBuffer[index].sh3/=NumRaysPerPoint;
+}
+
+void VisibilityTest()
+{
+	
+}
+
