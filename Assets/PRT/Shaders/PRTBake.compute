@@ -71,7 +71,7 @@ RWStructuredBuffer<shLight> lightBuffer;
 
 // PCG (permuted congruential generator). Thanks to:
 // www.pcg-random.org and www.shadertoy.com/view/XlGcRh
-uint NextRandom(uint state)
+uint NextRandom(inout uint state)
 {
 	state = state * 747796405 + 2891336453;
 	uint result = ((state >> ((state >> 28) + 4)) ^ state) * 277803737;
@@ -79,13 +79,13 @@ uint NextRandom(uint state)
 	return result;
 }
 
-float RandomValue(uint state)
+float RandomValue(inout uint state)
 {
 	return NextRandom(state) / 4294967295.0; // 2^32 - 1
 }
 
 // Random value in normal distribution (with mean=0 and sd=1)
-float RandomValueNormalDistribution(uint state)
+float RandomValueNormalDistribution(inout uint state)
 {
 	// Thanks to https://stackoverflow.com/a/6178290
 	float theta = 2 * 3.1415926 * RandomValue(state);
@@ -94,7 +94,7 @@ float RandomValueNormalDistribution(uint state)
 }
 
 // Calculate a random direction
-float3 RandomDirection(uint state)
+float3 RandomDirection(inout uint state)
 {
 	// Thanks to https://math.stackexchange.com/a/1585996
 	float x = RandomValueNormalDistribution(state);
@@ -152,7 +152,8 @@ TriangleHitInfo RayTriangle(Ray ray, Triangle tri)
 
 	// Initialize hit info
 	TriangleHitInfo hitInfo;
-	hitInfo.didHit = determinant >= 1E-8 && dst >= 0 && u >= 0 && v >= 0 && w >= 0;
+	//正反面的三角形都会进行相交测试
+	hitInfo.didHit = abs(determinant) >= 1E-8 && dst >= 0 && u >= 0 && v >= 0 && w >= 0;
 	hitInfo.hitPoint = ray.origin + ray.dir * dst;
 	hitInfo.normal = normalize(tri.normA * w + tri.normB * u + tri.normC * v);
 	hitInfo.dst = dst;
@@ -237,7 +238,7 @@ ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
 	ModelHitInfo result;
 	result.dst = 1.#INF;
 	Ray localRay;
-	
+
 	// Transform ray into model's local coordinate space
 	localRay.origin = float4(worldRay.origin, 1);
 	localRay.dir = float4(worldRay.dir, 0);
@@ -247,14 +248,11 @@ ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
 	TriangleHitInfo hit = RayTriangleBVH(localRay, result.dst, 0, 0, stats);
 
 	// Record closest hit
-	if (hit.dst < result.dst)
-	{
-		result.didHit = true;
-		result.dst = hit.dst;
-		result.normal = normalize(float4(hit.normal, 0));
-		result.hitPoint = worldRay.origin + worldRay.dir * hit.dst;
-	}
-	
+
+	result.didHit = hit.didHit;
+	result.dst = hit.dst;
+	result.normal = normalize(float4(hit.normal, 0));
+	result.hitPoint = worldRay.origin + worldRay.dir * hit.dst;
 
 	return result;
 }
@@ -278,26 +276,25 @@ void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float lig
 
 		if (hitInfo.didHit)
 		{
-			rayOrigin = hitInfo.hitPoint;
+			rayOrigin = hitInfo.hitPoint + hitInfo.normal * 0.00001f;
 			float3 diffuseDir = normalize(hitInfo.normal + RandomDirection(rngState));
 			rayDir = diffuseDir;
 
 			//将albedo设置为1
-			rayColour *= 1;
+			rayColour *= 0.7;
 			float randomVaule = RandomValue(rngState);
-			// if (randomVaule > 0.8)
-			// 	break;
-			// else
-			// {
-			// 	rayColour /=0.8;
-			// }
+			 if (randomVaule > 0.8)
+			 	break;
+			 else
+			 {
+			 	rayColour /=0.8;
+			 }
 		}
 		else
 		{
-			//GetSH(rayDir, light);
+			GetSH(rayDir, light);
 			for (int i=0; i < 9; i++)
 			{
-				light[i]=1;
 				light[i]*=rayColour;
 			}
 			
@@ -312,15 +309,15 @@ void PathTracing(uint3 id : SV_DispatchThreadID)
 {
 	int index = id.y * rowSize + id.x;
 	if (index >= pointCount)return;
-
-	float3 rayOrigin = Points[index].position;
+	int rngState = index;
+	float3 rayOrigin = Points[index].position + Points[index].normal * 0.0001f;
 
 	for (int rayIndex = 0; rayIndex < NumRaysPerPoint; rayIndex++)
 	{
-		float3 diffuseDir = normalize(Points[index].normal + RandomDirection(index));
+		float3 diffuseDir = normalize(Points[index].normal + RandomDirection(rngState));
 		float light[9] = {0,0,0,0,0,0,0,0,0};
 
-		Trace(rayOrigin, diffuseDir, index, light);
+		Trace(rayOrigin, diffuseDir, rngState, light);
 		lightBuffer[index].sh1.x+=light[0];
 		lightBuffer[index].sh1.y+=light[1];
 		lightBuffer[index].sh1.z+=light[2];
@@ -330,15 +327,6 @@ void PathTracing(uint3 id : SV_DispatchThreadID)
 		lightBuffer[index].sh3.x+=light[6];
 		lightBuffer[index].sh3.y+=light[7];
 		lightBuffer[index].sh3.z+=light[8];
-		// lightBuffer[index].sh1.x=1;
-		// lightBuffer[index].sh1.y=1;
-		// lightBuffer[index].sh1.z=1;
-		// lightBuffer[index].sh2.x=1;
-		// lightBuffer[index].sh2.y=1;
-		// lightBuffer[index].sh2.z=1;
-		// lightBuffer[index].sh3.x=1;
-		// lightBuffer[index].sh3.y=1;
-		// lightBuffer[index].sh3.z=1;
 	}
 	lightBuffer[index].sh1/=NumRaysPerPoint;
 	lightBuffer[index].sh2/=NumRaysPerPoint;

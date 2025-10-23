@@ -84,7 +84,7 @@ namespace PRT.Editor
         }
 
         // Returns true if any triangle is hit by the ray (originWS + t * dirWS), with self-bias and optional ignore of a vertex's adjacent tris
-        public bool RayAnyHit(Vector3 originWS, Vector3 dirWS, int ignoreVertex = -1, float bias = 1e-4f, float maxDistance = Mathf.Infinity)
+        public bool RayAnyHit(Vector3 originWS, Vector3 dirWS, ref int triangleCount,ref int boxCount, int ignoreVertex = -1, float bias = 1e-4f, float maxDistance = Mathf.Infinity)
         {
             if (dirWS.sqrMagnitude < 1e-20f) return false;
             Vector3 d = dirWS.normalized;
@@ -106,6 +106,7 @@ namespace PRT.Editor
             {
                 int ni = stack[--sp];
                 ref Node node = ref _nodes[ni];
+                boxCount++;
                 if (!RayIntersectsAABB(o, invDir, ref node.bounds, maxDistance))
                     continue;
 
@@ -118,10 +119,7 @@ namespace PRT.Editor
                         int i0 = _tris[triId * 3 + 0];
                         int i1 = _tris[triId * 3 + 1];
                         int i2 = _tris[triId * 3 + 2];
-
-                        // if (ignoreVertex >= 0 && (i0 == ignoreVertex || i1 == ignoreVertex || i2 == ignoreVertex))
-                        //     continue;
-
+                        triangleCount++;
                         if (RayTriangle(o, d, _vWS[i0], _vWS[i1], _vWS[i2], out float t) && t <= maxDistance)
                             return true;
                     }

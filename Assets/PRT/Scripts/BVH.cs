@@ -359,19 +359,45 @@ public class BVH
 
 	    // Initialize hit info
 	    TriangleHitInfo hitInfo=new TriangleHitInfo();
-	    hitInfo.didHit = determinant >= 1E-8 && dst >= 0 && u >= 0 && v >= 0 && w >= 0;
+	    hitInfo.didHit = Mathf.Abs(determinant) >= 1E-8 && dst >= 0 && u >= 0 && v >= 0 && w >= 0;
 	    hitInfo.hitPoint = ray.origin + ray.dir * dst;
 	    hitInfo.normal = Vector3.Normalize(tri.NormalA * w + tri.NormalB * u + tri.NormalC * v);
 	    hitInfo.dst = dst;
 	    return hitInfo;
     }
+    private static bool RayTriangle(in Vector3 orig, in Vector3 dir, in Vector3 v0, in Vector3 v1, in Vector3 v2, out float t)
+    {
+        t = 0f;
+        const float EPS = 1e-7f;
+
+        Vector3 e1 = v1 - v0;
+        Vector3 e2 = v2 - v0;
+        Vector3 p = Vector3.Cross(dir, e2);
+        float det = Vector3.Dot(e1, p);
+
+        // If det is near zero, ray parallel to triangle plane
+        if (det > -EPS && det < EPS)
+            return false;
+
+        float invDet = 1.0f / det;
+        Vector3 tvec = orig - v0;
+        float u = invDet * Vector3.Dot(tvec, p);
+        if (u < 0f || u > 1f) return false;
+
+        Vector3 q = Vector3.Cross(tvec, e1);
+        float v = invDet * Vector3.Dot(dir, q);
+        if (v < 0f || u + v > 1f) return false;
+
+        t = invDet * Vector3.Dot(e2, q);
+        return t > EPS;
+    }
 
     // Thanks to https://tavianator.com/2011/ray_box.html
     float RayBoundingBoxDst(Ray ray, Vector3 boxMin, Vector3 boxMax)
     {
-        Vector3 temp = ray.origin - boxMin;
+        Vector3 temp = boxMin - ray.origin;
 	    Vector3 tMin = new Vector3(temp.x * ray.invDir.x, temp.y * ray.invDir.y, temp.z * ray.invDir.z);
-        temp = ray.origin - boxMax;
+        temp = boxMax - ray.origin;
 	    Vector3 tMax = new Vector3(temp.x * ray.invDir.x, temp.y * ray.invDir.y, temp.z * ray.invDir.z);
 	    Vector3 t1 = Vector3.Min(tMin, tMax);
 	    Vector3 t2 = Vector3.Max(tMin, tMax);
@@ -384,23 +410,17 @@ public class BVH
     }
 
 
-    public TriangleHitInfo RayTriangleBVH(in Ray ray, float rayLength, int nodeOffset, int triOffset)
+    public bool RayTriangleBVH(in Ray ray, float rayLength, int nodeOffset, int triOffset)
     {
-	    TriangleHitInfo result = new TriangleHitInfo();
-	    result.dst = rayLength;
-	    result.triIndex = -1;
-
 	    int[] stack;
         stack = new int[32];
 	    int stackIndex = 0;
 	    stack[stackIndex++] = nodeOffset + 0;
-
-        Node[] Nodes;
-        Nodes = GetNodes();
-
 	    while (stackIndex > 0)
 	    {
-		    Node node = Nodes[stack[--stackIndex]];
+		    ref Node node = ref allNodes.Nodes[stack[--stackIndex]];;
+            float dst = RayBoundingBoxDst(ray, node.BoundsMin, node.BoundsMax);
+            if (dst >= float.PositiveInfinity) continue;
 		    bool isLeaf = node.TriangleCount > 0;
 
 		    if (isLeaf)
@@ -408,37 +428,25 @@ public class BVH
 			    for (int i = 0; i < node.TriangleCount; i++)
 			    {
 				    Triangle tri = allTris[triOffset + node.StartIndex + i];
+                    // if (RayTriangle(ray.origin, ray.dir, tri.PosA, tri.PosB, tri.PosC, out float t))
+                    //     return true;
 				    TriangleHitInfo triHitInfo = RayTriangle(ray, tri);
-
-				    if (triHitInfo.didHit && triHitInfo.dst < result.dst)
+                    if (triHitInfo.didHit)
 				    {
-					    result = triHitInfo;
-					    result.triIndex = node.StartIndex + i;
-				    }
+                         return true;
+                     }
 			    }
 		    }
 		    else
 		    {
 			    int childIndexA = nodeOffset + node.StartIndex + 0;
 			    int childIndexB = nodeOffset + node.StartIndex + 1;
-			    Node childA = Nodes[childIndexA];
-			    Node childB = Nodes[childIndexB];
 
-			    float dstA = RayBoundingBoxDst(ray, childA.BoundsMin, childA.BoundsMax);
-			    float dstB = RayBoundingBoxDst(ray, childB.BoundsMin, childB.BoundsMax);
-			    
-			    // We want to look at closest child node first, so push it last
-			    bool isNearestA = dstA <= dstB;
-			    float dstNear = isNearestA ? dstA : dstB;
-			    float dstFar = isNearestA ? dstB : dstA;
-			    int childIndexNear = isNearestA ? childIndexA : childIndexB;
-			    int childIndexFar = isNearestA ? childIndexB : childIndexA;
-
-			    if (dstFar < result.dst) stack[stackIndex++] = childIndexFar;
-			    if (dstNear < result.dst) stack[stackIndex++] = childIndexNear;
+			    stack[stackIndex++] = childIndexA;
+			    stack[stackIndex++] = childIndexB;
 		    }
 	    }
-	    return result;
+	    return false;
     }
     
     [System.Serializable]

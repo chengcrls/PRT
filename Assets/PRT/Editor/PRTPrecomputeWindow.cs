@@ -197,106 +197,108 @@ namespace PRT.Editor
             {
                 var shValue = new float[9];
                 var localToWorld = mf.transform.localToWorldMatrix;
-                var bvh = MeshBVH.Build(mesh, localToWorld);
-                //BVH bvh = new (vertices, indices, normals);
-
-                for (int vi = 0; vi < vcount; vi++)
-                {
-                    var pWS = localToWorld.MultiplyPoint3x4(vertices[vi]);
-                    var nWS = localToWorld.MultiplyVector(normals[vi]).normalized;
+                //var bvh = MeshBVH.Build(mesh, localToWorld);
+                BVH bvh = new (vertices, indices, normals);
                 
-                    double c0d=0, c1d=0, c2d=0, c3d=0, c4d=0, c5d=0, c6d=0, c7d=0, c8d=0;
-                
-                    Func<float, float, float> shFunc = (phi, theta) =>
-                    {
-                        Vector3 wi = SH.ToVector(phi, theta);
-                        float H = Vector3.Dot(wi.normalized, nWS);
-                
-                        if (!_shadowed)
-                            return Mathf.Max(H, 0f);
-                
-                        // BVH-accelerated exact triangle test against the same mesh (self-occlusion), skipping the originating vertex
-                        if (H > 0f && !bvh.RayAnyHit(pWS, wi.normalized, vi, 0.001f, Mathf.Infinity))
-                            return H;
-                
-                        return 0f;
-                    };
-                
-                
-                    for (int t = 0; t < _samples; t++)
-                    {
-                        for(int p = 0; p < _samples; p++)
-                        {
-                            float u = Random.value;
-                            float alpha = (t+u)/_samples;
-                            float beta = (p+u)/_samples;
-                
-                            float phi = 2*Mathf.PI*beta;
-                            float theta = Mathf.Acos(2.0f*alpha-1.0f);
-                
-                            float funcVaule = shFunc(phi,theta);
-                
-                            Vector3 wi = SH.ToVector(phi, theta);
-                
-                
-                            PRT.SH.EvalBasis9(wi, shValue);
-                            c0d += funcVaule * shValue[0]; c1d += funcVaule * shValue[1]; c2d += funcVaule * shValue[2]; c3d += funcVaule * shValue[3];
-                            c4d += funcVaule * shValue[4]; c5d += funcVaule * shValue[5]; c6d += funcVaule * shValue[6]; c7d += funcVaule * shValue[7]; c8d += funcVaule * shValue[8];
-                
-                            // Progress update (throttled by stride)
-                            workDone++;
-                            if ((workDone % updateStride) == 0)
-                            {
-                                float progress = (float)(workDone / totalWork);
-                                EditorUtility.DisplayProgressBar(
-                                    "PRT Bake",
-                                    $"Baking {vi + 1}/{vcount} vertices, sample {(t * _samples + p + 1)}/{_samples * _samples}",
-                                    Mathf.Clamp01(progress));
-                            }
-                        }
-                    }
-                
-                    double scale = 4 * Math.PI / (_samples * _samples);
-                    t0[vi] = new Vector4((float)(c0d*scale), (float)(c1d*scale), (float)(c2d*scale), (float)(c3d*scale));
-                    t1[vi] = new Vector4((float)(c4d*scale), (float)(c5d*scale), (float)(c6d*scale), (float)(c7d*scale));
-                    t2[vi] = new Vector4((float)(c8d*scale), 0,0,0);
-                }
-
-                // var lightBuffer = new ComputeBuffer(vcount, Marshal.SizeOf<LightTransportData>());
-                // var Triangles = new ComputeBuffer(indices.Length/3,Marshal.SizeOf<BVH.Triangle>());
-                // var Nodes = new ComputeBuffer(bvh.allNodes.NodeCount, Marshal.SizeOf<BVH.Node>());
-                // var Points = new ComputeBuffer(vcount, Marshal.SizeOf<BVH.Point>());
-                //
-                // LightTransportData[] sh = new LightTransportData[vcount];
-                // lightBuffer.SetData(sh);
-                // Triangles.SetData(bvh.GetTriangles());
-                // Nodes.SetData(bvh.GetNodes());
-                // Points.SetData(bvh.GetPoints());
-                //
-                // int Interreflection = _LightTransportBaked.FindKernel("PathTracing");
-                // _LightTransportBaked.SetBuffer(Interreflection, "lightBuffer", lightBuffer);
-                // _LightTransportBaked.SetBuffer(Interreflection, "Triangles", Triangles);
-                // _LightTransportBaked.SetBuffer(Interreflection, "Nodes", Nodes);
-                // _LightTransportBaked.SetBuffer(Interreflection, "Points", Points);
-                //
-                // float row = Mathf.Floor(Mathf.Sqrt(vcount));
-                // int threadGroupX = Mathf.CeilToInt(row/8);
-                // int threadGroupY = Mathf.CeilToInt(vcount/(float)threadGroupX/8.0f/8.0f);
-                //
-                // _LightTransportBaked.SetInt("MaxBounceCount",_maxBounceCount);
-                // _LightTransportBaked.SetInt("NumRaysPerPoint",_numRaysPerPoint);
-                // _LightTransportBaked.SetInt("rowSize",threadGroupX*8);
-                // _LightTransportBaked.SetInt("pointCount", vcount);
-                //
-                // _LightTransportBaked.Dispatch(Interreflection, threadGroupX,threadGroupY,1);
-                //
-                // lightBuffer.GetData(sh);
-                // for (int i = 0; i < vcount; i++)
+                // for (int vi = 0; vi < vcount; vi++)
                 // {
-                //     t0[i] = new Vector4(sh[i].sh1.x,sh[i].sh1.y,sh[i].sh1.z,sh[i].sh2.x);
-                //     t1[i] = new Vector4(sh[i].sh2.y,sh[i].sh2.z,sh[i].sh3.x,sh[i].sh3.y);
-                //     t2[i] = new Vector4(sh[i].sh3.z, 0, 0, 0);
+                //     var pWS = localToWorld.MultiplyPoint3x4(vertices[vi]);
+                //     var nWS = localToWorld.MultiplyVector(normals[vi]).normalized;
+                //
+                //     double c0d=0, c1d=0, c2d=0, c3d=0, c4d=0, c5d=0, c6d=0, c7d=0, c8d=0;
+                //
+                //     Func<float, float, float> shFunc = (phi, theta) =>
+                //     {
+                //         Vector3 wi = SH.ToVector(phi, theta);
+                //         float H = Vector3.Dot(wi.normalized, nWS);
+                //
+                //         if (!_shadowed)
+                //             return Mathf.Max(H, 0f);
+                //
+                //         // BVH-accelerated exact triangle test against the same mesh (self-occlusion), skipping the originating vertex
+                //         //if (H > 0f && !bvh.RayAnyHit(pWS, wi.normalized, vi, 0.001f, Mathf.Infinity))
+                //         if (H > 0f && !bvh.RayTriangleBVH(new BVH.Ray(pWS+nWS*0.00001f, wi.normalized), float.PositiveInfinity, 0, 0))
+                //             return H;
+                //
+                //         return 0f;
+                //     };
+                //
+                //
+                //     for (int t = 0; t < _samples; t++)
+                //     {
+                //         for(int p = 0; p < _samples; p++)
+                //         {
+                //             float u = Random.value;
+                //             float alpha = (t+u)/_samples;
+                //             float beta = (p+u)/_samples;
+                //
+                //             float phi = 2*Mathf.PI*beta;
+                //             float theta = Mathf.Acos(2.0f*alpha-1.0f);
+                //
+                //             float funcVaule = shFunc(phi,theta);
+                //
+                //             Vector3 wi = SH.ToVector(phi, theta);
+                //
+                //
+                //             PRT.SH.EvalBasis9(wi, shValue);
+                //             c0d += funcVaule * shValue[0]; c1d += funcVaule * shValue[1]; c2d += funcVaule * shValue[2]; c3d += funcVaule * shValue[3];
+                //             c4d += funcVaule * shValue[4]; c5d += funcVaule * shValue[5]; c6d += funcVaule * shValue[6]; c7d += funcVaule * shValue[7]; c8d += funcVaule * shValue[8];
+                //
+                //             // Progress update (throttled by stride)
+                //             workDone++;
+                //             if ((workDone % updateStride) == 0)
+                //             {
+                //                 float progress = (float)(workDone / totalWork);
+                //                 EditorUtility.DisplayProgressBar(
+                //                     "PRT Bake",
+                //                     $"Baking {vi + 1}/{vcount} vertices, sample {(t * _samples + p + 1)}/{_samples * _samples}",
+                //                     Mathf.Clamp01(progress));
+                //             }
+                //         }
+                //     }
+                //
+                //     double scale = 4 * Math.PI / (_samples * _samples);
+                //     t0[vi] = new Vector4((float)(c0d*scale), (float)(c1d*scale), (float)(c2d*scale), (float)(c3d*scale));
+                //     t1[vi] = new Vector4((float)(c4d*scale), (float)(c5d*scale), (float)(c6d*scale), (float)(c7d*scale));
+                //     t2[vi] = new Vector4((float)(c8d*scale), 0,0,0);
                 // }
+                
+                
+                var lightBuffer = new ComputeBuffer(vcount, Marshal.SizeOf<LightTransportData>());
+                var Triangles = new ComputeBuffer(indices.Length/3,Marshal.SizeOf<BVH.Triangle>());
+                var Nodes = new ComputeBuffer(bvh.allNodes.NodeCount, Marshal.SizeOf<BVH.Node>());
+                var Points = new ComputeBuffer(vcount, Marshal.SizeOf<BVH.Point>());
+                
+                LightTransportData[] sh = new LightTransportData[vcount];
+                lightBuffer.SetData(sh);
+                Triangles.SetData(bvh.GetTriangles());
+                Nodes.SetData(bvh.GetNodes());
+                Points.SetData(bvh.GetPoints());
+                
+                int Interreflection = _LightTransportBaked.FindKernel("PathTracing");
+                _LightTransportBaked.SetBuffer(Interreflection, "lightBuffer", lightBuffer);
+                _LightTransportBaked.SetBuffer(Interreflection, "Triangles", Triangles);
+                _LightTransportBaked.SetBuffer(Interreflection, "Nodes", Nodes);
+                _LightTransportBaked.SetBuffer(Interreflection, "Points", Points);
+                
+                float row = Mathf.Floor(Mathf.Sqrt(vcount));
+                int threadGroupX = Mathf.CeilToInt(row/8);
+                int threadGroupY = Mathf.CeilToInt(vcount/(float)threadGroupX/8.0f/8.0f);
+                
+                _LightTransportBaked.SetInt("MaxBounceCount",_maxBounceCount);
+                _LightTransportBaked.SetInt("NumRaysPerPoint",_numRaysPerPoint);
+                _LightTransportBaked.SetInt("rowSize",threadGroupX*8);
+                _LightTransportBaked.SetInt("pointCount", vcount);
+                
+                _LightTransportBaked.Dispatch(Interreflection, threadGroupX,threadGroupY,1);
+                
+                lightBuffer.GetData(sh);
+                for (int i = 0; i < vcount; i++)
+                {
+                    t0[i] = new Vector4(sh[i].sh1.x,sh[i].sh1.y,sh[i].sh1.z,sh[i].sh2.x);
+                    t1[i] = new Vector4(sh[i].sh2.y,sh[i].sh2.z,sh[i].sh3.x,sh[i].sh3.y);
+                    t2[i] = new Vector4(sh[i].sh3.z, 0, 0, 0);
+                }
                 
                 // Save mesh copy with UV2/3/4
                 var outMesh = Instantiate(mesh);
@@ -305,10 +307,10 @@ namespace PRT.Editor
                 outMesh.SetUVs(2, new List<Vector4>(t1));
                 outMesh.SetUVs(3, new List<Vector4>(t2));
                 
-                // lightBuffer.Release();
-                // Triangles.Release();
-                // Nodes.Release();
-                // Points.Release();
+                lightBuffer.Release();
+                Triangles.Release();
+                Nodes.Release();
+                Points.Release();
 
                 EditorUtility.DisplayProgressBar("PRT Bake", "Saving mesh asset...", 0.98f);
                 Directory.CreateDirectory(_meshSavePath);
