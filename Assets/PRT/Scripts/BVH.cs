@@ -15,7 +15,7 @@ public class BVH
 
     readonly BVHTriangle[] AllTriangles;
 
-    public BVH(Vector3[] verts, int[] indices, Vector3[] normals)
+    public BVH(Vector3[] verts, int[] indices, Vector3[] normals, Vector2[]uvs)
     {
         // Start recording stats
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -57,7 +57,10 @@ public class BVH
             Vector3 norm_a = normals[indices[buildTri.Index + 0]];
             Vector3 norm_b = normals[indices[buildTri.Index + 1]];
             Vector3 norm_c = normals[indices[buildTri.Index + 2]];
-            allTris[i] = new Triangle(a, b, c, norm_a, norm_b, norm_c);
+            Vector2 uv_a = uvs[indices[buildTri.Index + 0]];
+            Vector2 uv_b = uvs[indices[buildTri.Index + 1]];
+            Vector2 uv_c = uvs[indices[buildTri.Index + 2]];
+            allTris[i] = new Triangle(a, b, c, norm_a, norm_b, norm_c, uv_a, uv_b, uv_c);
         }
 
         // Finish recording stats
@@ -295,7 +298,14 @@ public class BVH
         public readonly Vector3 NormalB;
         public readonly Vector3 NormalC;
 
-        public Triangle(Vector3 posA, Vector3 posB, Vector3 posC, Vector3 normalA, Vector3 normalB, Vector3 normalC)
+        public readonly Vector2 UvA;
+        public readonly Vector2 UvB;
+        public readonly Vector2 UvC;
+
+        public Triangle(
+            Vector3 posA, Vector3 posB, Vector3 posC, 
+            Vector3 normalA, Vector3 normalB, Vector3 normalC,
+            Vector2 UvA,Vector2 UvB,Vector2 UvC)
         {
             this.PosA = posA;
             this.PosB = posB;
@@ -303,6 +313,9 @@ public class BVH
             this.NormalA = normalA;
             this.NormalB = normalB;
             this.NormalC = normalC;
+            this.UvA = UvA;
+            this.UvB = UvB;
+            this.UvC = UvC;
         }
     }
 

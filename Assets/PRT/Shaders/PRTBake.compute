@@ -9,6 +9,8 @@ int MaxBounceCount;
 int NumRaysPerPoint;
 int rowSize;
 int pointCount;
+bool useTexture;
+float baseColor;
 
 // --- Structures ---
 struct shLight
@@ -16,6 +18,12 @@ struct shLight
 	float3 sh1;
 	float3 sh2;
 	float3 sh3;
+	float3 sh4;
+	float3 sh5;
+	float3 sh6;
+	float3 sh7;
+	float3 sh8;
+	float3 sh9;
 };
 struct Point
 {
@@ -33,6 +41,7 @@ struct Triangle
 {
 	float3 posA, posB, posC;
 	float3 normA, normB, normC;
+	float2 uvA,uvB,uvC;
 };
 
 struct TriangleHitInfo
@@ -42,6 +51,7 @@ struct TriangleHitInfo
 	float3 hitPoint;
 	float3 normal;
 	int triIndex;
+	float2 uv;
 };
 
 struct BVHNode
@@ -59,6 +69,7 @@ struct ModelHitInfo
 	bool didHit;
 	float3 normal;
 	float3 hitPoint;
+	float2 uv;
 	float dst;
 };
 
@@ -67,6 +78,9 @@ StructuredBuffer<Triangle> Triangles;
 StructuredBuffer<BVHNode> Nodes;
 StructuredBuffer<Point>Points;
 RWStructuredBuffer<shLight> lightBuffer;
+
+Texture2D<float4> albedoMap;
+SamplerState LinearClampSampler;
 // ---- RNG Functions ----
 
 // PCG (permuted congruential generator). Thanks to:
@@ -102,7 +116,7 @@ float3 RandomDirection(inout uint state)
 	float z = RandomValueNormalDistribution(state);
 	return normalize(float3(x, y, z));
 }
-void GetSH(float3 dir, out float shLight[9])
+void GetSH(float3 dir, out float3 shLight[9])
 {
 	// Ensure normalized
 	float3 d = normalize(dir);
@@ -115,18 +129,31 @@ void GetSH(float3 dir, out float shLight[9])
 	const float c2_1 = 0.31539156525252005f;  // 1/4 * sqrt(5/pi)
 	const float c2_2 = 0.5462742152960396f;   // 1/4 * sqrt(15/pi)
 
+	// // l = 0
+	// shLight[0] = c0;
+	// // l = 1
+	// shLight[1] = -c1 * y;          // Y1-1
+	// shLight[2] =  c1 * z;          // Y10
+	// shLight[3] = -c1 * x;          // Y11
+	// // l = 2
+	// shLight[4] =  c2_0 * x * y;                    // Y2-2
+	// shLight[5] = -c2_0 * y * z;                    // Y2-1
+	// shLight[6] =  c2_1 * (3.0f * z * z - 1.0f);        // Y20
+	// shLight[7] = -c2_0 * x * z;                    // Y21
+	// shLight[8] =  c2_2 * (x * x - y * y);          // Y22
+
 	// l = 0
-	shLight[0] = c0;
+	shLight[0] = 1;
 	// l = 1
-	shLight[1] = -c1 * y;          // Y1-1
-	shLight[2] =  c1 * z;          // Y10
-	shLight[3] = -c1 * x;          // Y11
+	shLight[1] = 1;
+	shLight[2] = 1;
+	shLight[3] = 1;
 	// l = 2
-	shLight[4] =  c2_0 * x * y;                    // Y2-2
-	shLight[5] = -c2_0 * y * z;                    // Y2-1
-	shLight[6] =  c2_1 * (3.0f * z * z - 1.0f);        // Y20
-	shLight[7] = -c2_0 * x * z;                    // Y21
-	shLight[8] =  c2_2 * (x * x - y * y);          // Y22
+	shLight[4] = 1;
+	shLight[5] = 1;
+	shLight[6] = 1;
+	shLight[7] = 1;
+	shLight[8] = 1;
 }
 
 // --- Ray Intersection Functions ---
@@ -156,6 +183,7 @@ TriangleHitInfo RayTriangle(Ray ray, Triangle tri)
 	hitInfo.didHit = abs(determinant) >= 1E-8 && dst >= 0 && u >= 0 && v >= 0 && w >= 0;
 	hitInfo.hitPoint = ray.origin + ray.dir * dst;
 	hitInfo.normal = normalize(tri.normA * w + tri.normB * u + tri.normC * v);
+	hitInfo.uv = tri.uvA * w + tri.uvB * u + tri.uvC * v;
 	hitInfo.dst = dst;
 	return hitInfo;
 }
@@ -252,6 +280,7 @@ ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
 	result.didHit = hit.didHit;
 	result.dst = hit.dst;
 	result.normal = normalize(float4(hit.normal, 0));
+	result.uv = hit.uv;
 	result.hitPoint = worldRay.origin + worldRay.dir * hit.dst;
 
 	return result;
@@ -262,7 +291,7 @@ float2 mod2(float2 x, float2 y)
 	return x - y * floor(x / y);
 }
 
-void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float light[9])
+void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float3 light[9])
 {
 	float3 rayColour = 1;
 	int2 stats;
@@ -279,9 +308,12 @@ void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float lig
 			rayOrigin = hitInfo.hitPoint + hitInfo.normal * 0.00001f;
 			float3 diffuseDir = normalize(hitInfo.normal + RandomDirection(rngState));
 			rayDir = diffuseDir;
-
+			float3 albedo =baseColor;
+			if (useTexture)
+				albedo = albedoMap.SampleLevel(LinearClampSampler,hitInfo.uv,0);
+			
 			//将albedo设置为1
-			rayColour *= 0.7;
+			rayColour *= albedo;
 			float randomVaule = RandomValue(rngState);
 			 if (randomVaule > 0.8)
 			 	break;
@@ -315,22 +347,34 @@ void PathTracing(uint3 id : SV_DispatchThreadID)
 	for (int rayIndex = 0; rayIndex < NumRaysPerPoint; rayIndex++)
 	{
 		float3 diffuseDir = normalize(Points[index].normal + RandomDirection(rngState));
-		float light[9] = {0,0,0,0,0,0,0,0,0};
+		float3 light[9];
+		[unroll]
+		for (int i = 0; i < 9; i++)
+		{
+			light[i] = 0;
+		}
 
 		Trace(rayOrigin, diffuseDir, rngState, light);
-		lightBuffer[index].sh1.x+=light[0];
-		lightBuffer[index].sh1.y+=light[1];
-		lightBuffer[index].sh1.z+=light[2];
-		lightBuffer[index].sh2.x+=light[3];
-		lightBuffer[index].sh2.y+=light[4];
-		lightBuffer[index].sh2.z+=light[5];
-		lightBuffer[index].sh3.x+=light[6];
-		lightBuffer[index].sh3.y+=light[7];
-		lightBuffer[index].sh3.z+=light[8];
+
+		lightBuffer[index].sh1+=light[0];
+		lightBuffer[index].sh2+=light[1];
+		lightBuffer[index].sh3+=light[2];
+		lightBuffer[index].sh4+=light[3];
+		lightBuffer[index].sh5+=light[4];
+		lightBuffer[index].sh6+=light[5];
+		lightBuffer[index].sh7+=light[6];
+		lightBuffer[index].sh8+=light[7];
+		lightBuffer[index].sh9+=light[8];
 	}
 	lightBuffer[index].sh1/=NumRaysPerPoint;
 	lightBuffer[index].sh2/=NumRaysPerPoint;
 	lightBuffer[index].sh3/=NumRaysPerPoint;
+	lightBuffer[index].sh4/=NumRaysPerPoint;
+	lightBuffer[index].sh5/=NumRaysPerPoint;
+	lightBuffer[index].sh6/=NumRaysPerPoint;
+	lightBuffer[index].sh7/=NumRaysPerPoint;
+	lightBuffer[index].sh8/=NumRaysPerPoint;
+	lightBuffer[index].sh9/=NumRaysPerPoint;
 }
 
 void VisibilityTest()

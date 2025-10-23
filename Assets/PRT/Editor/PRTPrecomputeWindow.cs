@@ -14,6 +14,12 @@ namespace PRT.Editor
         public Vector3 sh1;
         public Vector3 sh2;
         public Vector3 sh3;
+        public Vector3 sh4;
+        public Vector3 sh5;
+        public Vector3 sh6;
+        public Vector3 sh7;
+        public Vector3 sh8;
+        public Vector3 sh9;
     }
     public class PRTPrecomputeWindow : EditorWindow
     {
@@ -32,7 +38,9 @@ namespace PRT.Editor
         private int _numRaysPerPoint = 1000;
         private int _maxBounceCount = 3;
         private string _meshSavePath = "Assets/PRT/Outputs";
-
+        private Texture2D _albedoTexture;
+        private float _baseColor;
+        
         private Vector2 _scroll;
 
         private void OnGUI()
@@ -56,6 +64,8 @@ namespace PRT.Editor
             EditorGUILayout.Space(12);
             GUILayout.Label("Transport Precompute (Per-Vertex SH9)", EditorStyles.boldLabel);
             _targetMeshFilter = (MeshFilter)EditorGUILayout.ObjectField("Target MeshFilter", _targetMeshFilter, typeof(MeshFilter), true);
+            _albedoTexture = (Texture2D)EditorGUILayout.ObjectField("Albedo Texture", _albedoTexture, typeof(Texture2D), true);
+            _baseColor = EditorGUILayout.Slider("Base Color", _baseColor,0,1);
             _LightTransportBaked = (ComputeShader)EditorGUILayout.ObjectField(_LightTransportBaked, typeof(ComputeShader), true);
             _samples = EditorGUILayout.IntSlider("Samples per Vertex", Mathf.Max(16, _samples), 16, 4096);
             _shadowed = EditorGUILayout.Toggle("Shadowed (Raycast Visibility)", _shadowed);
@@ -168,22 +178,20 @@ namespace PRT.Editor
 
         private void BakeTransport()
         {
+            bool useTexture = _albedoTexture != null;
             var mf = _targetMeshFilter;
             var mesh = mf.sharedMesh;
             int vcount = mesh.vertexCount;
             var vertices = mesh.vertices;
             var normals = mesh.normals;
             var indices = mesh.triangles;
+            var uvs = mesh.uv;
             if (normals == null || normals.Length != vcount)
             {
                 Debug.LogWarning("PRT: Mesh has no normals. Recalculating.");
                 mesh.RecalculateNormals();
                 normals = mesh.normals;
             }
-
-            var t0 = new Vector4[vcount]; // c0..c3
-            var t1 = new Vector4[vcount]; // c4..c7
-            var t2 = new Vector4[vcount]; // c8 in x
 
             // Progress tracking
             double totalWork = (double)Mathf.Max(1, vcount) * Mathf.Max(1, _samples) * Mathf.Max(1, _samples);
@@ -198,7 +206,7 @@ namespace PRT.Editor
                 var shValue = new float[9];
                 var localToWorld = mf.transform.localToWorldMatrix;
                 //var bvh = MeshBVH.Build(mesh, localToWorld);
-                BVH bvh = new (vertices, indices, normals);
+                BVH bvh = new (vertices, indices, normals, uvs);
                 
                 // for (int vi = 0; vi < vcount; vi++)
                 // {
@@ -280,6 +288,12 @@ namespace PRT.Editor
                 _LightTransportBaked.SetBuffer(Interreflection, "Triangles", Triangles);
                 _LightTransportBaked.SetBuffer(Interreflection, "Nodes", Nodes);
                 _LightTransportBaked.SetBuffer(Interreflection, "Points", Points);
+                if(useTexture)
+                    _LightTransportBaked.SetTexture(Interreflection, "albedoMap", _albedoTexture);
+                else
+                    _LightTransportBaked.SetTexture(Interreflection, "albedoMap",Texture2D.whiteTexture);
+                _LightTransportBaked.SetFloat("baseColor", _baseColor);
+                _LightTransportBaked.SetBool("useTexture",useTexture);
                 
                 float row = Mathf.Floor(Mathf.Sqrt(vcount));
                 int threadGroupX = Mathf.CeilToInt(row/8);
@@ -293,20 +307,56 @@ namespace PRT.Editor
                 _LightTransportBaked.Dispatch(Interreflection, threadGroupX,threadGroupY,1);
                 
                 lightBuffer.GetData(sh);
-                for (int i = 0; i < vcount; i++)
-                {
-                    t0[i] = new Vector4(sh[i].sh1.x,sh[i].sh1.y,sh[i].sh1.z,sh[i].sh2.x);
-                    t1[i] = new Vector4(sh[i].sh2.y,sh[i].sh2.z,sh[i].sh3.x,sh[i].sh3.y);
-                    t2[i] = new Vector4(sh[i].sh3.z, 0, 0, 0);
-                }
-                
-                // Save mesh copy with UV2/3/4
                 var outMesh = Instantiate(mesh);
-                outMesh.name = mesh.name + (_shadowed ? "_PRT_Shadowed" : "_PRT_Unshadowed");
-                outMesh.SetUVs(1, new List<Vector4>(t0));
-                outMesh.SetUVs(2, new List<Vector4>(t1));
-                outMesh.SetUVs(3, new List<Vector4>(t2));
-                
+                if (!useTexture)
+                {
+                    var t1 = new Vector4[vcount]; // c0..c3
+                    var t2 = new Vector4[vcount]; // c4..c7
+                    var t3 = new Vector4[vcount]; // c8 in x
+                    for (int i = 0; i < vcount; i++)
+                    {
+                        t1[i] = new Vector4(sh[i].sh1.x, sh[i].sh2.x, sh[i].sh3.x, sh[i].sh4.x);
+                        t2[i] = new Vector4(sh[i].sh5.x, sh[i].sh6.x, sh[i].sh7.x, sh[i].sh8.x);
+                        t3[i] = new Vector4(sh[i].sh9.x, 0, 0, 0);
+                    }
+
+                    // Save mesh copy with UV2/3/4
+                    outMesh.name = mesh.name + (_shadowed ? "_PRT_Shadowed" : "_PRT_InterReflect");
+                    outMesh.SetUVs(1, new List<Vector4>(t1));
+                    outMesh.SetUVs(2, new List<Vector4>(t2));
+                    outMesh.SetUVs(3, new List<Vector4>(t3));
+                }
+                else
+                {
+                    var t1 = new Vector4[vcount];
+                    var t2 = new Vector4[vcount];
+                    var t3 = new Vector4[vcount];
+                    var t4 = new Vector4[vcount];
+                    var t5 = new Vector4[vcount];
+                    var t6 = new Vector4[vcount];
+                    var t7 = new Vector4[vcount];
+                    for (int i = 0; i < vcount; i++)
+                    {
+                        t1[i] = new Vector4(sh[i].sh1.x, sh[i].sh2.x, sh[i].sh3.x, sh[i].sh4.x);
+                        t2[i] = new Vector4(sh[i].sh5.x, sh[i].sh6.x, sh[i].sh7.x, sh[i].sh8.x);
+                        t7[i].x = sh[i].sh9.x;
+                        t3[i] = new Vector4(sh[i].sh1.y, sh[i].sh2.y, sh[i].sh3.y, sh[i].sh4.y);
+                        t4[i] = new Vector4(sh[i].sh5.y, sh[i].sh6.y, sh[i].sh7.y, sh[i].sh8.y);
+                        t7[i].y = sh[i].sh9.y;
+                        t5[i] = new Vector4(sh[i].sh1.z, sh[i].sh2.z, sh[i].sh3.z, sh[i].sh4.z);
+                        t6[i] = new Vector4(sh[i].sh5.z, sh[i].sh6.z, sh[i].sh7.z, sh[i].sh8.z);
+                        t7[i].y = sh[i].sh9.z;
+                    }
+                    outMesh.name = mesh.name + (_shadowed ? "_PRT_Shadowed" : "_PRT_InterReflect_Texture");
+                    outMesh.SetUVs(1, new List<Vector4>(t1));
+                    outMesh.SetUVs(2, new List<Vector4>(t2));
+                    outMesh.SetUVs(3, new List<Vector4>(t3));                    
+                    outMesh.SetUVs(4, new List<Vector4>(t4));
+                    outMesh.SetUVs(5, new List<Vector4>(t5));
+                    outMesh.SetUVs(6, new List<Vector4>(t6));
+                    outMesh.SetUVs(7, new List<Vector4>(t7));
+               }
+
                 lightBuffer.Release();
                 Triangles.Release();
                 Nodes.Release();
