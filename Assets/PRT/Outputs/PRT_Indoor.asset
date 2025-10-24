@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e6d894b444a721244b85b691e6741976, type: 3}
+  m_Name: PRT_Indoor
+  m_EditorClassIdentifier: 
+  r:
+  - {x: 1.3027382, y: -0.009934334, z: 0.013787029, w: -0.021576904}
+  - {x: 0.061707165, y: 0.06205038, z: 0.049528267, w: 0.0019997691}
+  - {x: 0.043284416, y: 0, z: 0, w: 0}
+  g:
+  - {x: 1.2709969, y: -0.00075752457, z: 0.03423237, w: 0.041804537}
+  - {x: 0.07560556, y: 0.052412406, z: 0.052381434, w: -0.009090224}
+  - {x: -0.0008344341, y: 0, z: 0, w: 0}
+  b:
+  - {x: 1.2442853, y: 0.005863091, z: 0.037937425, w: 0.022418069}
+  - {x: 0.075224094, y: 0.07227454, z: 0.006918466, w: 0.014635989}
+  - {x: -0.031192517, y: 0, z: 0, w: 0}

@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: PRT_UnlitPRT
-  m_Shader: {fileID: 4800000, guid: 3d5de1a8118df2d4babfce1caf761f05, type: 3}
+  m_Shader: {fileID: 4800000, guid: e8e1a2403396dbf45a2b7a7d15807d60, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -24,7 +24,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BaseMap:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: f32b209d2888e9944b95eae7233f1be3, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []

@@ -14,7 +14,7 @@ Shader "PRT/UnlitPRT"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_fog
+            #pragma enable_d3d11_debug_symbols
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
@@ -28,7 +28,7 @@ Shader "PRT/UnlitPRT"
             float4 _EnvSHr[3];
             float4 _EnvSHg[3];
             float4 _EnvSHb[3];
-
+            
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -53,8 +53,10 @@ Shader "PRT/UnlitPRT"
                 float4 t5        : TEXCOORD5;
                 float4 t6        : TEXCOORD6;
                 float4 t7        : TEXCOORD7;
+                float3 color:TEXCOORD8;
                 
             };
+            
 
             float Dot9(float4 a0, float4 a1, float a2, float4 b0, float4 b1, float b2)
             {
@@ -84,7 +86,7 @@ Shader "PRT/UnlitPRT"
                 float g = Dot9(IN.t3, IN.t4, IN.t7.y, _EnvSHg[0], _EnvSHg[1], _EnvSHg[2].x);
                 float b = Dot9(IN.t5, IN.t6, IN.t7.z, _EnvSHb[0], _EnvSHb[1], _EnvSHb[2].x);
 
-                float3 prt = float3(r,g,b) * (1.0/3.14159265358979323846);
+                float3 prt = float3(r,g,b);
                 float3 col = prt;
                 return col;
             }

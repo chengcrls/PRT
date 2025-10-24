@@ -12,7 +12,7 @@ namespace PRT.Editor
         [MenuItem("PRT/Build Cubemaps From Assets/cubemap")] 
         public static void BuildCubemaps()
         {
-            string root = "Assets/cubemap";
+            string root = "Assets/PRT/cubemap";
             if (!AssetDatabase.IsValidFolder(root))
             {
                 // Fallback to common typo the user mentioned
@@ -39,7 +39,18 @@ namespace PRT.Editor
             AssetDatabase.Refresh();
             EditorUtility.DisplayDialog("PRT", $"Cubemap build complete. Built {built} asset(s).", "OK");
         }
-
+        private static Color[] FlipY(Texture2D tex)
+        {
+            var w = tex.width;
+            var h = tex.height;
+            var src = tex.GetPixels();
+            var dst = new Color[src.Length];
+            for (int y = 0; y < h; y++)
+            {
+                Array.Copy(src, y * w, dst, (h - 1 - y) * w, w);
+            }
+            return dst;
+        }
         private static bool TryBuildCubemapInFolder(string folder)
         {
             // Find textures and map by face key
@@ -143,7 +154,7 @@ namespace PRT.Editor
             foreach (var (key, face) in faces)
             {
                 var tex = loaded[face];
-                var cols = tex.GetPixels();
+                var cols = FlipY(tex);
                 cube.SetPixels(cols, face, 0);
             }
             cube.Apply(false, false);

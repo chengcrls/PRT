@@ -29,7 +29,7 @@ public class BVH
         allPoints = new Point[verts.Length];
         for (int i = 0; i < verts.Length; i++)
         {
-            allPoints[i] = new Point(verts[i],normals[i]);
+            allPoints[i] = new Point(verts[i],normals[i], uvs[i]);
         }
 
         for (int i = 0; i < indices.Length; i += 3)
@@ -323,11 +323,13 @@ public class BVH
     {
         public readonly Vector3 position;
         public readonly Vector3 normal;
-
-        public Point(Vector3 position, Vector3 normal)
+        public readonly Vector2 uv;
+        
+        public Point(Vector3 position, Vector3 normal, Vector2 uv)
         {
             this.position = position;
             this.normal = normal;
+            this.uv = uv;
         }
     }
     

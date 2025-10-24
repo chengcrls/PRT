@@ -1,5 +1,6 @@
 // Each #kernel tells which function to compile; you can have many kernels
-#pragma kernel PathTracing
+#pragma kernel MultiBounce
+#pragma kernel SingleBounce
 
 // --- Settings and constants ---
 static const float PI = 3.1415;
@@ -10,7 +11,8 @@ int NumRaysPerPoint;
 int rowSize;
 int pointCount;
 bool useTexture;
-float baseColor;
+bool shadow;
+float3 baseColor;
 
 // --- Structures ---
 struct shLight
@@ -29,6 +31,7 @@ struct Point
 {
 	float3 position;
 	float3 normal;
+	float2 uv;
 };
 struct Ray
 {
@@ -116,7 +119,7 @@ float3 RandomDirection(inout uint state)
 	float z = RandomValueNormalDistribution(state);
 	return normalize(float3(x, y, z));
 }
-void GetSH(float3 dir, out float3 shLight[9])
+void GetSH(float3 dir, out float shLight[9])
 {
 	// Ensure normalized
 	float3 d = normalize(dir);
@@ -129,31 +132,18 @@ void GetSH(float3 dir, out float3 shLight[9])
 	const float c2_1 = 0.31539156525252005f;  // 1/4 * sqrt(5/pi)
 	const float c2_2 = 0.5462742152960396f;   // 1/4 * sqrt(15/pi)
 
-	// // l = 0
-	// shLight[0] = c0;
-	// // l = 1
-	// shLight[1] = -c1 * y;          // Y1-1
-	// shLight[2] =  c1 * z;          // Y10
-	// shLight[3] = -c1 * x;          // Y11
-	// // l = 2
-	// shLight[4] =  c2_0 * x * y;                    // Y2-2
-	// shLight[5] = -c2_0 * y * z;                    // Y2-1
-	// shLight[6] =  c2_1 * (3.0f * z * z - 1.0f);        // Y20
-	// shLight[7] = -c2_0 * x * z;                    // Y21
-	// shLight[8] =  c2_2 * (x * x - y * y);          // Y22
-
 	// l = 0
-	shLight[0] = 1;
+	shLight[0] = c0;
 	// l = 1
-	shLight[1] = 1;
-	shLight[2] = 1;
-	shLight[3] = 1;
+	shLight[1] = -c1 * y;          // Y1-1
+	shLight[2] =  c1 * z;          // Y10
+	shLight[3] = -c1 * x;          // Y11
 	// l = 2
-	shLight[4] = 1;
-	shLight[5] = 1;
-	shLight[6] = 1;
-	shLight[7] = 1;
-	shLight[8] = 1;
+	shLight[4] =  c2_0 * x * y;                    // Y2-2
+	shLight[5] = -c2_0 * y * z;                    // Y2-1
+	shLight[6] =  c2_1 * (3.0f * z * z - 1.0f);        // Y20
+	shLight[7] = -c2_0 * x * z;                    // Y21
+	shLight[8] =  c2_2 * (x * x - y * y);          // Y22
 }
 
 // --- Ray Intersection Functions ---
@@ -204,7 +194,7 @@ float RayBoundingBoxDst(Ray ray, float3 boxMin, float3 boxMax)
 };
 
 
-TriangleHitInfo RayTriangleBVH(inout Ray ray, float rayLength, int nodeOffset, int triOffset, inout int2 stats)
+TriangleHitInfo RayTriangleBVH(inout Ray ray, float rayLength, int nodeOffset, int triOffset)
 {
 	TriangleHitInfo result;
 	result.dst = rayLength;
@@ -225,7 +215,6 @@ TriangleHitInfo RayTriangleBVH(inout Ray ray, float rayLength, int nodeOffset, i
 			{
 				Triangle tri = Triangles[triOffset + node.startIndex + i];
 				TriangleHitInfo triHitInfo = RayTriangle(ray, tri);
-				stats[0]++; // count triangle intersection tests
 
 				if (triHitInfo.didHit && triHitInfo.dst < result.dst)
 				{
@@ -243,7 +232,6 @@ TriangleHitInfo RayTriangleBVH(inout Ray ray, float rayLength, int nodeOffset, i
 
 			float dstA = RayBoundingBoxDst(ray, childA.boundsMin, childA.boundsMax);
 			float dstB = RayBoundingBoxDst(ray, childB.boundsMin, childB.boundsMax);
-			stats[1] += 2; // count bounding box intersection tests
 			
 			// We want to look at closest child node first, so push it last
 			bool isNearestA = dstA <= dstB;
@@ -260,8 +248,44 @@ TriangleHitInfo RayTriangleBVH(inout Ray ray, float rayLength, int nodeOffset, i
 
 	return result;
 }
+//只检测射线方向是否有三角形相交
+bool RayTriangleBVHFast(in Ray ray, int nodeOffset, int triOffset)
+{
+	int stack[32];
+	int stackIndex = 0;
+	stack[stackIndex++] = nodeOffset + 0;
+	while (stackIndex > 0)
+	{
+		BVHNode node = Nodes[stack[--stackIndex]];;
+		float dst = RayBoundingBoxDst(ray, node.boundsMin, node.boundsMax);
+		if (dst >= 1.#INF) continue;
+		bool isLeaf = node.triangleCount > 0;
 
-ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
+		if (isLeaf)
+		{
+			for (int i = 0; i < node.triangleCount; i++)
+			{
+				Triangle tri = Triangles[triOffset + node.startIndex + i];
+				TriangleHitInfo triHitInfo = RayTriangle(ray, tri);
+				if (triHitInfo.didHit)
+				{
+					//检测到相交就可以直接返回了。
+					return true;
+				}
+			}
+		}
+		else
+		{
+			int childIndexA = nodeOffset + node.startIndex + 0;
+			int childIndexB = nodeOffset + node.startIndex + 1;
+
+			stack[stackIndex++] = childIndexA;
+			stack[stackIndex++] = childIndexB;
+		}
+	}
+	return false;
+}
+ModelHitInfo CalculateRayCollision(Ray worldRay)
 {
 	ModelHitInfo result;
 	result.dst = 1.#INF;
@@ -273,7 +297,7 @@ ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
 	localRay.invDir = 1 / localRay.dir;
 
 	// Traverse bvh to find closest triangle intersection with current model
-	TriangleHitInfo hit = RayTriangleBVH(localRay, result.dst, 0, 0, stats);
+	TriangleHitInfo hit = RayTriangleBVH(localRay, result.dst, 0, 0);
 
 	// Record closest hit
 
@@ -286,25 +310,21 @@ ModelHitInfo CalculateRayCollision(Ray worldRay, out int2 stats)
 	return result;
 }
 
-float2 mod2(float2 x, float2 y)
-{
-	return x - y * floor(x / y);
-}
 
 void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float3 light[9])
 {
 	float3 rayColour = 1;
-	int2 stats;
 
 	for (int bounceIndex = 0; bounceIndex <= MaxBounceCount; bounceIndex++)
 	{
 		Ray ray;
 		ray.origin = rayOrigin;
 		ray.dir = rayDir;
-		ModelHitInfo hitInfo = CalculateRayCollision(ray, stats);
+		ModelHitInfo hitInfo = CalculateRayCollision(ray);
 
 		if (hitInfo.didHit)
 		{
+			//做一点偏移，以免自碰撞
 			rayOrigin = hitInfo.hitPoint + hitInfo.normal * 0.00001f;
 			float3 diffuseDir = normalize(hitInfo.normal + RandomDirection(rngState));
 			rayDir = diffuseDir;
@@ -312,7 +332,6 @@ void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float3 li
 			if (useTexture)
 				albedo = albedoMap.SampleLevel(LinearClampSampler,hitInfo.uv,0);
 			
-			//将albedo设置为1
 			rayColour *= albedo;
 			float randomVaule = RandomValue(rngState);
 			 if (randomVaule > 0.8)
@@ -324,9 +343,11 @@ void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float3 li
 		}
 		else
 		{
-			GetSH(rayDir, light);
+			float shLight[9];
+			GetSH(rayDir, shLight);
 			for (int i=0; i < 9; i++)
 			{
+				light[i]=shLight[i];
 				light[i]*=rayColour;
 			}
 			
@@ -335,14 +356,17 @@ void Trace(float3 rayOrigin, float3 rayDir, inout uint rngState, inout float3 li
 	}
 }
 
-// Run for every pixel in the display
 [numthreads(8,8,1)]
-void PathTracing(uint3 id : SV_DispatchThreadID)
+void MultiBounce(uint3 id : SV_DispatchThreadID)
 {
 	int index = id.y * rowSize + id.x;
 	if (index >= pointCount)return;
 	int rngState = index;
 	float3 rayOrigin = Points[index].position + Points[index].normal * 0.0001f;
+
+	float3 albedo = baseColor;
+	if (useTexture)
+		albedo = albedoMap.SampleLevel(LinearClampSampler,Points[index].uv,0);
 
 	for (int rayIndex = 0; rayIndex < NumRaysPerPoint; rayIndex++)
 	{
@@ -355,7 +379,7 @@ void PathTracing(uint3 id : SV_DispatchThreadID)
 		}
 
 		Trace(rayOrigin, diffuseDir, rngState, light);
-
+		//Trace计算出来的Light只是经过反射，射到改点的光线的能量，还需要乘以该点的BRDF才是射到眼睛中的光线
 		lightBuffer[index].sh1+=light[0];
 		lightBuffer[index].sh2+=light[1];
 		lightBuffer[index].sh3+=light[2];
@@ -366,19 +390,65 @@ void PathTracing(uint3 id : SV_DispatchThreadID)
 		lightBuffer[index].sh8+=light[7];
 		lightBuffer[index].sh9+=light[8];
 	}
-	lightBuffer[index].sh1/=NumRaysPerPoint;
-	lightBuffer[index].sh2/=NumRaysPerPoint;
-	lightBuffer[index].sh3/=NumRaysPerPoint;
-	lightBuffer[index].sh4/=NumRaysPerPoint;
-	lightBuffer[index].sh5/=NumRaysPerPoint;
-	lightBuffer[index].sh6/=NumRaysPerPoint;
-	lightBuffer[index].sh7/=NumRaysPerPoint;
-	lightBuffer[index].sh8/=NumRaysPerPoint;
-	lightBuffer[index].sh9/=NumRaysPerPoint;
+	lightBuffer[index].sh1 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh2 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh3 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh4 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh5 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh6 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh7 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh8 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh9 *= albedo/NumRaysPerPoint;
 }
 
-void VisibilityTest()
+[numthreads(8,8,1)]
+void SingleBounce(uint3 id : SV_DispatchThreadID)
 {
+	//因为只是简单的测试射线方向是否有三角形阻挡，因此只要检测到就可以直接返回了，因此不用走PathTracing的那套三角形检测
+	int index = id.y * rowSize + id.x;
+	if (index >= pointCount)return;
+	uint rngState = index;
+	float3 rayOrigin = Points[index].position + Points[index].normal * 0.0001f;
+
+	float3 albedo = baseColor;
+	if (useTexture)
+		albedo = albedoMap.SampleLevel(LinearClampSampler,Points[index].uv,0);
 	
+	Ray ray;
+	ray.origin = rayOrigin;
+	for (int rayIndex = 0; rayIndex < NumRaysPerPoint; rayIndex++)
+	{
+		float3 diffuseDir = normalize(Points[index].normal + RandomDirection(rngState));
+		float light[9];
+		
+		ray.dir = diffuseDir;
+		ray.invDir = 1.0f/ray.dir;
+		float H = dot(diffuseDir,Points[index].normal);
+		bool visibility =true;
+		if (shadow)
+			visibility = !RayTriangleBVHFast(ray, 0, 0);
+		if (H > 0 && visibility)
+		{
+			GetSH(diffuseDir, light);
+			lightBuffer[index].sh1+=light[0];
+			lightBuffer[index].sh2+=light[1];
+			lightBuffer[index].sh3+=light[2];
+			lightBuffer[index].sh4+=light[3];
+			lightBuffer[index].sh5+=light[4];
+			lightBuffer[index].sh6+=light[5];
+			lightBuffer[index].sh7+=light[6];
+			lightBuffer[index].sh8+=light[7];
+			lightBuffer[index].sh9+=light[8];
+		}
+	}
+	lightBuffer[index].sh1 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh2 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh3 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh4 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh5 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh6 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh7 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh8 *= albedo/NumRaysPerPoint;
+	lightBuffer[index].sh9 *= albedo/NumRaysPerPoint;
 }
 

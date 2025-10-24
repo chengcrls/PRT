@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e6d894b444a721244b85b691e6741976, type: 3}
+  m_Name: PRT_GraceCathedral
+  m_EditorClassIdentifier: 
+  r:
+  - {x: 2.032313, y: -0.14000537, z: -0.15228291, w: 0.03973727}
+  - {x: -0.041594356, y: -0.12912367, z: -0.18459757, w: -0.269552}
+  - {x: 0.19383775, y: 0, z: 0, w: 0}
+  g:
+  - {x: 1.4664582, y: -0.14482015, z: -0.10396204, w: 0.01488759}
+  - {x: -0.0698141, y: -0.1308269, z: -0.21651568, w: -0.2280421}
+  - {x: 0.11050622, y: 0, z: 0, w: 0}
+  b:
+  - {x: 1.4489466, y: -0.1393508, z: -0.08144624, w: -0.061346404}
+  - {x: -0.11422606, y: -0.13821588, z: -0.22945061, w: -0.1689821}
+  - {x: -0.013234631, y: 0, z: 0, w: 0}

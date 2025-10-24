@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e6d894b444a721244b85b691e6741976, type: 3}
+  m_Name: PRT_Skybox
+  m_EditorClassIdentifier: 
+  r:
+  - {x: 1.1245854, y: -0.03949839, z: -0.17729986, w: 0.13726781}
+  - {x: 0.009250926, y: -0.07203385, z: 0.2207635, w: -0.088281274}
+  - {x: 0.2121149, y: 0, z: 0, w: 0}
+  g:
+  - {x: 1.326002, y: -0.08189064, z: -0.18921682, w: 0.14477038}
+  - {x: 0.0072002537, y: -0.07640177, z: 0.18205456, w: -0.07832166}
+  - {x: 0.22030756, y: 0, z: 0, w: 0}
+  b:
+  - {x: 1.513015, y: -0.14178196, z: -0.1794851, w: 0.1399841}
+  - {x: 0.005837672, y: -0.07434917, z: 0.11436941, w: -0.06388512}
+  - {x: 0.18002039, y: 0, z: 0, w: 0}
